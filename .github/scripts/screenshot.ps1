@@ -80,10 +80,23 @@ New-Item -ItemType Directory -Force screenshots | Out-Null
 $main = Find-Window 'BatchPrint v'
 if ($main -eq [IntPtr]::Zero) { throw "Không tìm thấy cửa sổ BatchPrint" }
 Shot $main 'screenshots\batchprint.png'
-$pv = Find-Window 'Xem trước'
+$pv = Find-Window 'Xem tr'
 if ($pv -ne [IntPtr]::Zero) { Shot $pv 'screenshots\preview.png' } else { Write-Host 'Không thấy cửa sổ xem trước' }
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $full = New-Object System.Drawing.Bitmap $b.Width, $b.Height
 $g2 = [System.Drawing.Graphics]::FromImage($full); $g2.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $g2.Dispose()
 $full.Save('screenshots\screen.png')
 Stop-Process -Id $p.Id -Force
+
+# Thử in thật: tạo máy in "PDF ra file" rồi in tất cả bằng dòng lệnh
+$out = Join-Path $env:RUNNER_TEMP 'printed.pdf'
+try {
+  Add-PrinterPort -Name $out
+  Add-Printer -Name 'BatchPrintTest' -DriverName 'Microsoft Print To PDF' -PortName $out
+  $files = @('Hop dong.pdf','Bao gia.pdf','Ghi chu.txt','Anh chup.png') | ForEach-Object { "`"$(Join-Path $demo $_)`"" }
+  $p2 = Start-Process -FilePath 'dist\BatchPrint.exe' -ArgumentList (@($files) + '--printer=BatchPrintTest' + '--print' + '--no-update') -PassThru
+  $p2.WaitForExit(120000) | Out-Null
+  Start-Sleep -Seconds 5
+  if (Test-Path 'dist\BatchPrint.log') { Get-Content -Encoding UTF8 'dist\BatchPrint.log' | Write-Host; Copy-Item 'dist\BatchPrint.log' screenshots\print-log.txt }
+  if (Test-Path $out) { Write-Host "Đã in ra: $((Get-Item $out).Length) byte"; Copy-Item $out screenshots\printed.pdf } else { Write-Host 'Không có file in ra' }
+} catch { Write-Host "Lỗi thử in: $_" }

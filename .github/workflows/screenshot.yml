@@ -31,12 +31,12 @@ jobs:
       - name: Lưu ảnh vào nhánh screenshots
         shell: bash
         run: |
-          cp screenshots/*.png "$RUNNER_TEMP/"
+          cp screenshots/* "$RUNNER_TEMP/" 2>/dev/null || true; mkdir -p "$RUNNER_TEMP/out"; cp screenshots/* "$RUNNER_TEMP/out/"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout --orphan screenshots-tmp
           git rm -rf -q .
-          cp "$RUNNER_TEMP"/*.png .
-          git add *.png
+          cp "$RUNNER_TEMP"/out/* .
+          git add -A .
           git commit -q -m "Ảnh giao diện từ ${GITHUB_SHA::7}"
           git push -f origin HEAD:screenshots

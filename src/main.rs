@@ -118,6 +118,7 @@ struct App {
     printers: RefCell<Vec<String>>,
     default_printer: RefCell<String>,
     loading: Cell<bool>,
+    auto_print: Cell<bool>,
     busy: Cell<bool>,
     cancel: Arc<AtomicBool>,
     inbox: Arc<Mutex<VecDeque<Msg>>>,
@@ -318,7 +319,7 @@ fn build(a: &mut App) -> Result<(), nwg::NwgError> {
 
     // Cửa sổ xem trước (ẩn, mở khi bấm "Xem trước")
     nwg::Window::builder()
-        .size((680, 860))
+        .size((640, 820))
         .center(true)
         .title("Xem trước bản in")
         .flags(nwg::WindowFlags::WINDOW | nwg::WindowFlags::RESIZABLE)
@@ -365,6 +366,19 @@ impl App {
         let files: Vec<String> = all.iter().filter(|a| !a.starts_with("--")).cloned().collect();
         if !files.is_empty() {
             self.add_paths(files);
+        }
+        // Dòng lệnh: --printer=TÊN đặt máy in cho mọi file; --print in luôn rồi thoát
+        if let Some(pr) = all.iter().find_map(|a| a.strip_prefix("--printer=")) {
+            if self.printers.borrow().iter().any(|p| p == pr) {
+                for j in self.jobs.borrow_mut().iter_mut() { j.printer = pr.to_string(); }
+                self.refresh_all();
+            }
+        }
+        if all.iter().any(|a| a == "--print") {
+            self.auto_print.set(true);
+            let n = self.jobs.borrow().len();
+            self.start_print((0..n).collect());
+            return;
         }
         if all.iter().any(|a| a == "--preview") {
             self.open_preview();
@@ -1075,7 +1089,7 @@ impl App {
         let total: u32 = jobs.iter().map(|(_, j)| j.copies).sum();
         let content = format!("In {} file ({} lượt in tính cả số bản)?", jobs.len(), total);
         let p = nwg::MessageParams { title: TITLE, content: &content, buttons: nwg::MessageButtons::OkCancel, icons: nwg::MessageIcons::Question };
-        if nwg::modal_message(&self.window, &p) != nwg::MessageChoice::Ok { return; }
+        if !self.auto_print.get() && nwg::modal_message(&self.window, &p) != nwg::MessageChoice::Ok { return; }
 
         self.busy.set(true);
         self.cancel.store(false, Ordering::SeqCst);
@@ -1148,6 +1162,14 @@ impl App {
                     if fail > 0 { s += &format!(", lỗi {fail} file"); }
                     s.push('.');
                     self.lbl_status.set_text(&s);
+                    if self.auto_print.get() {
+                        // Ghi kết quả ra file log cạnh exe rồi thoát (dùng cho in bằng dòng lệnh)
+                        let log: Vec<String> = self.jobs.borrow().iter().map(|j| format!("{}\t{}", j.file_name(), j.status)).collect();
+                        if let Ok(exe) = std::env::current_exe() {
+                            let _ = std::fs::write(exe.with_file_name("BatchPrint.log"), log.join("\r\n"));
+                        }
+                        nwg::stop_thread_dispatch();
+                    }
                 }
             }
         }
