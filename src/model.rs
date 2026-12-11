@@ -52,6 +52,9 @@ pub struct Job {
     pub devmode: Option<Vec<u8>>,
     #[serde(default)]
     pub devmode_printer: String,
+    /// Tên profile in đang liên kết (đồng bộ khi profile thay đổi)
+    #[serde(default)]
+    pub profile: String,
     #[serde(skip)]
     pub status: String,
 }
@@ -61,7 +64,7 @@ impl Job {
         Job {
             path, printer, copies: 1, paper: Paper::Default, orientation: Orientation::Auto,
             duplex: Duplex::Default, color: ColorMode::Default, scale: Scale::Fit, pages: String::new(),
-            devmode: None, devmode_printer: String::new(), status: "Chờ in".into(),
+            devmode: None, devmode_printer: String::new(), profile: String::new(), status: "Chờ in".into(),
         }
     }
     pub fn file_name(&self) -> String {
@@ -80,6 +83,7 @@ impl Job {
         self.scale = o.scale;
         self.devmode = o.devmode.clone();
         self.devmode_printer = o.devmode_printer.clone();
+        self.profile = o.profile.clone();
     }
 }
 

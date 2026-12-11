@@ -165,7 +165,7 @@ pub fn read_back(job: &mut Job, dm: &mut DevMode) {
 }
 
 /// Tạo DEVMODE cho file theo thiết lập của file.
-fn build_devmode(job: &Job, warnings: &mut Vec<String>) -> Result<DevMode, String> {
+pub fn build_devmode(job: &Job, warnings: &mut Vec<String>) -> Result<DevMode, String> {
     let saved = if job.has_devmode() { job.devmode.as_deref() } else { None };
     let mut dm = get_devmode(&job.printer, saved, None)?.ok_or("Không lấy được thiết lập máy in")?;
     let c = caps(&job.printer);
@@ -304,5 +304,108 @@ pub fn print_job(job: &Job, office: &mut crate::office::Office, cancel: &dyn Fn(
         drop(src); // giải phóng font trước khi xoá DC
         let _ = DeleteDC(hdc);
         result.map(|n| (n, warnings))
+    }
+}
+
+pub struct PreviewPage {
+    pub bmp: crate::render::Bitmap,
+    pub index: usize,
+    pub total: usize,
+    pub page_no: usize,
+    pub info: String,
+}
+
+/// Dựng ảnh xem trước trang thứ `nth` (trong khoảng trang đã chọn), đúng khổ giấy và lề của máy in.
+pub fn preview(job: &Job, office: &mut crate::office::Office, nth: usize, max_w: i32, max_h: i32) -> Result<PreviewPage, String> {
+    let mut warnings = Vec::new();
+    let mut dm = build_devmode(job, &mut warnings)?;
+    let mut src = open_source(job, office)?;
+    let is_text = kind_of(&job.path) == Some(Kind::Text);
+    if job.orientation == Orientation::Auto {
+        let land = if is_text { false } else { let (w, h) = src.size_in(0); w > h };
+        set_orientation(&mut dm, land);
+    }
+    unsafe {
+        let driver = h("WINSPOOL");
+        let name = h(&job.printer);
+        let ic = CreateICW(&driver, &name, PCWSTR::null(), Some(dm.ptr()));
+        if ic.is_invalid() { return Err("Không đọc được thông tin máy in".into()); }
+        let prep = src.prepare(ic).and_then(|count| {
+            let pages = parse_pages(&job.pages, count)?;
+            if pages.is_empty() { Err("Khoảng trang không có trang nào".to_string()) } else { Ok(pages) }
+        });
+        let pages = match prep { Ok(p) => p, Err(e) => { let _ = DeleteDC(ic); return Err(e); } };
+        let nth = nth.min(pages.len() - 1);
+        let p = pages[nth];
+        if job.orientation == Orientation::Auto && !is_text {
+            let (w, hh) = src.size_in(p);
+            set_orientation(&mut dm, w > hh);
+        }
+        let ic2 = CreateICW(&driver, &name, PCWSTR::null(), Some(dm.ptr()));
+        if ic2.is_invalid() { let _ = DeleteDC(ic); return Err("Không đọc được thông tin máy in".into()); }
+        let cap = |c| GetDeviceCaps(ic2, c);
+        let (pw, ph) = (cap(PHYSICALWIDTH).max(1), cap(PHYSICALHEIGHT).max(1));
+        let (ox, oy) = (cap(PHYSICALOFFSETX), cap(PHYSICALOFFSETY));
+        let (hr, vr) = (cap(HORZRES), cap(VERTRES));
+        let dpi = (cap(LOGPIXELSX).max(1), cap(LOGPIXELSY).max(1));
+        let k = (max_w as f32 / pw as f32).min(max_h as f32 / ph as f32);
+        let (bw, bh) = (((pw as f32 * k) as i32).max(1), ((ph as f32 * k) as i32).max(1));
+
+        let mem = CreateCompatibleDC(None);
+        let mut bi = BITMAPINFO::default();
+        bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        bi.bmiHeader.biWidth = bw;
+        bi.bmiHeader.biHeight = -bh;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biCompression = BI_RGB.0;
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let dib = match CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            Ok(d) => d,
+            Err(_) => { let _ = DeleteDC(mem); let _ = DeleteDC(ic2); let _ = DeleteDC(ic); return Err("Không đủ bộ nhớ để xem trước".into()); }
+        };
+        let old = SelectObject(mem, dib);
+        let white = CreateSolidBrush(windows::Win32::Foundation::COLORREF(0x00FFFFFF));
+        FillRect(mem, &windows::Win32::Foundation::RECT { left: 0, top: 0, right: bw, bottom: bh }, white);
+        let _ = DeleteObject(white);
+        // Viền vùng in được (lề cứng của máy in)
+        let gray = CreateSolidBrush(windows::Win32::Foundation::COLORREF(0x00DDDDDD));
+        let r = windows::Win32::Foundation::RECT {
+            left: (ox as f32 * k) as i32, top: (oy as f32 * k) as i32,
+            right: ((ox + hr) as f32 * k) as i32, bottom: ((oy + vr) as f32 * k) as i32,
+        };
+        FrameRect(mem, &r, gray);
+        let _ = DeleteObject(gray);
+
+        SetGraphicsMode(mem, GM_ADVANCED);
+        let xf = XFORM { eM11: k, eM12: 0.0, eM21: 0.0, eM22: k, eDx: ox as f32 * k, eDy: oy as f32 * k };
+        let _ = SetWorldTransform(mem, &xf);
+        src.set_render_dpi(dpi.0 as f32 * k * 1.5);
+        let res = src.draw(mem, p, (0, 0, hr, vr), dpi, job.scale, job.color == ColorMode::Gray);
+        let _ = ModifyWorldTransform(mem, None, MWT_IDENTITY);
+        let _ = GdiFlush();
+
+        let n = (bw * bh * 4) as usize;
+        let mut data = std::slice::from_raw_parts(bits as *const u8, n).to_vec();
+        for px in data.chunks_exact_mut(4) { px[3] = 255; }
+        SelectObject(mem, old);
+        let _ = DeleteObject(dib);
+        let _ = DeleteDC(mem);
+        drop(src);
+        let _ = DeleteDC(ic2);
+        let _ = DeleteDC(ic);
+        res?;
+
+        let landscape = is_landscape(&mut dm);
+        let mm = |px: i32, d: i32| (px as f32 * 25.4 / d as f32).round() as i32;
+        let mut info = format!("{} · Giấy {}×{} mm · {} · {}",
+            job.printer, mm(pw, dpi.0), mm(ph, dpi.1),
+            if landscape { "Ngang" } else { "Dọc" },
+            match job.color { ColorMode::Gray => "Đen trắng", ColorMode::Color => "Màu", ColorMode::Default => "Màu theo máy in" });
+        if !warnings.is_empty() { info += &format!("  ⚠ {}", warnings.join("; ")); }
+        Ok(PreviewPage {
+            bmp: crate::render::Bitmap { w: bw as u32, h: bh as u32, data },
+            index: nth, total: pages.len(), page_no: p + 1, info,
+        })
     }
 }

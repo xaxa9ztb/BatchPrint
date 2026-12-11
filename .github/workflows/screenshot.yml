@@ -4,7 +4,7 @@ name: Screenshot
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, dev]
     paths: ['src/**', '.github/scripts/screenshot.ps1', '.github/workflows/screenshot.yml']
 
 permissions:

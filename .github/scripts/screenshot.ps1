@@ -1,4 +1,4 @@
-# Chạy BatchPrint trên máy Windows của GitHub và chụp ảnh cửa sổ
+# Chạy BatchPrint trên máy Windows của GitHub và chụp ảnh cửa sổ chính + cửa sổ xem trước
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @"
@@ -8,44 +8,82 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   public struct RECT { public int L, T, R, B; }
 }
 "@
 [W]::SetProcessDPIAware() | Out-Null
 
+function Shot($h, $file) {
+  $r = New-Object W+RECT
+  [W]::GetWindowRect($h, [ref]$r) | Out-Null
+  $w = $r.R - $r.L; $hh = $r.B - $r.T
+  $img = New-Object System.Drawing.Bitmap $w, $hh
+  $gr = [System.Drawing.Graphics]::FromImage($img)
+  $dc = $gr.GetHdc(); [W]::PrintWindow($h, $dc, 2) | Out-Null; $gr.ReleaseHdc($dc); $gr.Dispose()
+  $img.Save($file)
+  Write-Host "$file : $w x $hh"
+}
+
+function Find-Window($prefix) {
+  $script:found = [IntPtr]::Zero
+  [W]::EnumWindows({ param($h, $l)
+    $sb = New-Object System.Text.StringBuilder 256
+    [W]::GetWindowTextW($h, $sb, 256) | Out-Null
+    if ([W]::IsWindowVisible($h) -and $sb.ToString().StartsWith($prefix)) { $script:found = $h; return $false }
+    return $true }, [IntPtr]::Zero) | Out-Null
+  return $script:found
+}
+
+# PDF mẫu có nội dung (tính đúng bảng xref)
+function New-Pdf($path, $title, $landscape) {
+  $box = if ($landscape) { '0 0 842 595' } else { '0 0 595 842' }
+  $content = "BT /F1 28 Tf 60 750 Td ($title) Tj ET`n0.2 0.4 0.8 rg 60 600 300 100 re f`n0.9 0.3 0.2 rg 380 600 150 100 re f`nBT /F1 14 Tf 0 0 0 rg 60 560 Td (BatchPrint - preview test page) Tj ET"
+  if ($landscape) { $content = $content -replace '750 Td', '520 Td' -replace '600 300 100', '380 300 100' -replace '380 600 150', '380 380 150' -replace '560 Td', '340 Td' }
+  $objs = @(
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [$box] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    "<< /Length $($content.Length) >>`nstream`n$content`nendstream",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+  )
+  $sb = New-Object System.Text.StringBuilder
+  [void]$sb.Append("%PDF-1.4`n")
+  $offs = @()
+  for ($i = 0; $i -lt $objs.Count; $i++) { $offs += $sb.Length; [void]$sb.Append("$($i+1) 0 obj`n$($objs[$i])`nendobj`n") }
+  $x = $sb.Length
+  [void]$sb.Append("xref`n0 $($objs.Count + 1)`n0000000000 65535 f `n")
+  foreach ($o in $offs) { [void]$sb.Append(('{0:D10} 00000 n ' -f $o) + "`n") }
+  [void]$sb.Append("trailer`n<< /Size $($objs.Count + 1) /Root 1 0 R >>`nstartxref`n$x`n%%EOF")
+  [IO.File]::WriteAllText($path, $sb.ToString(), [Text.Encoding]::ASCII)
+}
+
 $demo = Join-Path $env:RUNNER_TEMP 'demo'
 New-Item -ItemType Directory -Force $demo | Out-Null
-# File mẫu
+New-Pdf (Join-Path $demo 'Hop dong.pdf') 'HOP DONG MUA BAN' $false
+New-Pdf (Join-Path $demo 'Bao gia.pdf') 'BAO GIA THANG 12' $true
+New-Pdf (Join-Path $demo 'Hoa don thang 12.pdf') 'HOA DON' $false
 "Báo cáo tháng 12`r`nDòng thứ hai tiếng Việt có dấu." | Set-Content -Encoding UTF8 (Join-Path $demo 'Ghi chu.txt')
 $bmp = New-Object System.Drawing.Bitmap 800, 600
 $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::SteelBlue); $g.Dispose()
 $bmp.Save((Join-Path $demo 'Anh chup.png')); $bmp.Save((Join-Path $demo 'So do.jpg'), [System.Drawing.Imaging.ImageFormat]::Jpeg)
-# PDF tối giản 1 trang
-$pdf = "%PDF-1.4`n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj`n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj`n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj`ntrailer<</Root 1 0 R>>`n%%EOF"
-foreach ($n in 'Hop dong.pdf','Hoa don thang 12.pdf','Bao gia.pdf') { Set-Content -Encoding Ascii (Join-Path $demo $n) $pdf }
-Copy-Item (Join-Path $demo 'Ghi chu.txt') (Join-Path $demo 'Danh sach.docx')
 
-$files = Get-ChildItem $demo | ForEach-Object { $_.FullName }
-$p = Start-Process -FilePath 'dist\BatchPrint.exe' -ArgumentList ($files | ForEach-Object { "`"$_`"" }) -PassThru
-Start-Sleep -Seconds 6
-$p.Refresh()
-$h = $p.MainWindowHandle
-if ($h -eq [IntPtr]::Zero) { throw "Không tìm thấy cửa sổ BatchPrint" }
-[W]::SetForegroundWindow($h) | Out-Null
-Start-Sleep -Seconds 1
-$r = New-Object W+RECT
-[W]::GetWindowRect($h, [ref]$r) | Out-Null
-$w = $r.R - $r.L; $hh = $r.B - $r.T
-$img = New-Object System.Drawing.Bitmap $w, $hh
-$gr = [System.Drawing.Graphics]::FromImage($img)
-$dc = $gr.GetHdc(); [W]::PrintWindow($h, $dc, 2) | Out-Null; $gr.ReleaseHdc($dc); $gr.Dispose()
+$order = 'Hop dong.pdf','Bao gia.pdf','Hoa don thang 12.pdf','Ghi chu.txt','Anh chup.png','So do.jpg'
+$args2 = @($order | ForEach-Object { "`"$(Join-Path $demo $_)`"" }) + '--preview' + '--no-update'
+$p = Start-Process -FilePath 'dist\BatchPrint.exe' -ArgumentList $args2 -PassThru
+Start-Sleep -Seconds 10
 New-Item -ItemType Directory -Force screenshots | Out-Null
-$img.Save('screenshots\batchprint.png')
-# Ảnh toàn màn hình để đối chiếu
-Add-Type -AssemblyName System.Windows.Forms
+$main = Find-Window 'BatchPrint v'
+if ($main -eq [IntPtr]::Zero) { throw "Không tìm thấy cửa sổ BatchPrint" }
+Shot $main 'screenshots\batchprint.png'
+$pv = Find-Window 'Xem trước'
+if ($pv -ne [IntPtr]::Zero) { Shot $pv 'screenshots\preview.png' } else { Write-Host 'Không thấy cửa sổ xem trước' }
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $full = New-Object System.Drawing.Bitmap $b.Width, $b.Height
 $g2 = [System.Drawing.Graphics]::FromImage($full); $g2.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $g2.Dispose()
 $full.Save('screenshots\screen.png')
-Write-Host "Kích thước cửa sổ: $w x $hh; màn hình: $($b.Width) x $($b.Height)"
 Stop-Process -Id $p.Id -Force

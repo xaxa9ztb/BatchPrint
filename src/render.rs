@@ -14,6 +14,26 @@ pub struct Bitmap {
 }
 
 impl Bitmap {
+    /// Mã hoá thành file BMP 32-bit (hàng từ dưới lên).
+    pub fn to_bmp_file(&self) -> Vec<u8> {
+        let row = (self.w * 4) as usize;
+        let size = 54 + row * self.h as usize;
+        let mut out = Vec::with_capacity(size);
+        out.extend_from_slice(b"BM");
+        out.extend_from_slice(&(size as u32).to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&54u32.to_le_bytes());
+        out.extend_from_slice(&40u32.to_le_bytes());
+        out.extend_from_slice(&(self.w as i32).to_le_bytes());
+        out.extend_from_slice(&(self.h as i32).to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&32u16.to_le_bytes());
+        out.extend_from_slice(&[0u8; 24]);
+        for y in (0..self.h as usize).rev() {
+            out.extend_from_slice(&self.data[y * row..(y + 1) * row]);
+        }
+        out
+    }
     pub fn to_gray(&mut self) {
         for px in self.data.chunks_exact_mut(4) {
             let y = (px[2] as u32 * 299 + px[1] as u32 * 587 + px[0] as u32 * 114) / 1000;
@@ -114,6 +134,8 @@ pub trait PageSource {
     fn size_in(&mut self, index: usize) -> (f32, f32);
     /// Vẽ trang vào vùng in `area` (x, y, w, h điểm ảnh thiết bị), `dpi` của máy in.
     fn draw(&mut self, hdc: HDC, index: usize, area: (i32, i32, i32, i32), dpi: (i32, i32), scale: crate::model::Scale, gray: bool) -> Result<(), String>;
+    /// Độ phân giải dựng ảnh (chỉ PDF dùng), giảm khi xem trước cho nhanh.
+    fn set_render_dpi(&mut self, _dpi: f32) {}
 }
 
 /// Tính vị trí đặt nội dung theo chế độ co giãn.
@@ -190,6 +212,7 @@ impl PdfSource {
 }
 
 impl PageSource for PdfSource {
+    fn set_render_dpi(&mut self, dpi: f32) { self.render_dpi = dpi.max(30.0); }
     fn prepare(&mut self, _hdc: HDC) -> Result<usize, String> {
         Ok(self.doc.PageCount().map_err(werr)? as usize)
     }
