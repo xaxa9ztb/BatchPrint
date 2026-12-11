@@ -7,6 +7,9 @@ on:
     branches: [main]
     paths: ['src/**', '.github/scripts/screenshot.ps1', '.github/workflows/screenshot.yml']
 
+permissions:
+  contents: write
+
 jobs:
   screenshot:
     runs-on: windows-latest
@@ -25,3 +28,15 @@ jobs:
         with:
           name: screenshots
           path: screenshots/
+      - name: Lưu ảnh vào nhánh screenshots
+        shell: bash
+        run: |
+          cp screenshots/*.png "$RUNNER_TEMP/"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan screenshots-tmp
+          git rm -rf -q .
+          cp "$RUNNER_TEMP"/*.png .
+          git add *.png
+          git commit -q -m "Ảnh giao diện từ ${GITHUB_SHA::7}"
+          git push -f origin HEAD:screenshots
