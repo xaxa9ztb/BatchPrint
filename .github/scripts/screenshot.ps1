@@ -1,6 +1,6 @@
 # Chạy BatchPrint trên máy Windows của GitHub và chụp ảnh cửa sổ
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public static class W {
@@ -42,7 +42,6 @@ $dc = $gr.GetHdc(); [W]::PrintWindow($h, $dc, 2) | Out-Null; $gr.ReleaseHdc($dc)
 New-Item -ItemType Directory -Force screenshots | Out-Null
 $img.Save('screenshots\batchprint.png')
 # Ảnh toàn màn hình để đối chiếu
-$scr = [System.Windows.Forms.Screen]
 Add-Type -AssemblyName System.Windows.Forms
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $full = New-Object System.Drawing.Bitmap $b.Width, $b.Height
