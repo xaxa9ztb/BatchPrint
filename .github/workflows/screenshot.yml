@@ -1,0 +1,27 @@
+name: Screenshot
+
+# Chạy thử BatchPrint trên Windows và chụp ảnh giao diện (xem trong mục Artifacts)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/**', '.github/scripts/screenshot.ps1', '.github/workflows/screenshot.yml']
+
+jobs:
+  screenshot:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - shell: bash
+        run: mkdir -p dist && cp target/release/batchprint.exe dist/BatchPrint.exe
+      - name: Chụp ảnh
+        shell: powershell
+        run: .github/scripts/screenshot.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots/

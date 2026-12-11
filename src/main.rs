@@ -421,7 +421,14 @@ impl App {
                 jobs.push(j);
             }
         }
+        let was_empty_sel = self.selected().is_empty();
         self.refresh_all();
+        // Chọn sẵn file đầu tiên vừa thêm để hiện cài đặt ở khung bên phải
+        if was_empty_sel && n > 0 {
+            let first = self.jobs.borrow().len() - n;
+            self.list.select_item(first, true);
+            self.load_panel();
+        }
         let mut msg = format!("Đã thêm {n} file.");
         if skipped > 0 { msg += &format!(" Bỏ qua {skipped} file không hỗ trợ."); }
         self.lbl_status.set_text(&msg);
