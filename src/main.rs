@@ -67,6 +67,7 @@ struct App {
     btn_stop: nwg::Button,
     btn_print_sel: nwg::Button,
     btn_print_all: nwg::Button,
+    btn_print_all_font: nwg::Font,
 
     dlg_open: nwg::FileDialog,
     dlg_folder: nwg::FileDialog,
@@ -136,8 +137,8 @@ fn build(a: &mut App) -> Result<(), nwg::NwgError> {
     btn(&mut a.btn_clear, "Xóa hết")?;
     btn(&mut a.btn_save, "💾 Lưu danh sách")?;
     btn(&mut a.btn_load, "📂 Mở danh sách")?;
-    btn(&mut a.btn_reset, "↻ Đặt lại trạng thái")?;
-    btn(&mut a.btn_help, "❔ Hướng dẫn")?;
+    btn(&mut a.btn_reset, "↻ Đặt lại")?;
+    btn(&mut a.btn_help, "❔ Trợ giúp")?;
 
     nwg::ListView::builder()
         .parent(w)
@@ -154,6 +155,11 @@ fn build(a: &mut App) -> Result<(), nwg::NwgError> {
 
     let lbl = |l: &mut nwg::Label, t: &str| nwg::Label::builder().text(t).parent(w).build(l);
     lbl(&mut a.lbl_title, "CÀI ĐẶT IN CHO FILE ĐANG CHỌN")?;
+    let mut bold = nwg::Font::default();
+    if nwg::Font::builder().family("Segoe UI").size(17).weight(700).build(&mut bold).is_ok() {
+        a.lbl_title.set_font(Some(&bold));
+        a.btn_print_all_font = bold;
+    }
     lbl(&mut a.lbl_sel, "Chưa chọn file nào")?;
     for (l, t) in a.lbls.iter_mut().zip(["Máy in", "Số bản", "Khổ giấy", "Hướng giấy", "In 2 mặt", "Màu", "Co giãn", "Trang in"]) {
         lbl(l, t)?;
@@ -169,7 +175,7 @@ fn build(a: &mut App) -> Result<(), nwg::NwgError> {
     cb(&mut a.cb_color, choices(&COLORS))?;
     cb(&mut a.cb_scale, choices(&SCALES))?;
     nwg::TextInput::builder().parent(w).placeholder_text(Some("Để trống = in tất cả")).build(&mut a.txt_pages)?;
-    lbl(&mut a.lbl_hint, "Ví dụ: 1-3,5,8-  (trang 1 đến 3, trang 5, từ trang 8 đến hết)")?;
+    lbl(&mut a.lbl_hint, "VD: 1-3,5,8- = trang 1-3, trang 5, từ trang 8")?;
     btn(&mut a.btn_driver, "Thuộc tính máy in (khay giấy, chất lượng…)")?;
     btn(&mut a.btn_nodriver, "Bỏ thiết lập driver riêng")?;
     btn(&mut a.btn_apply_all, "Áp dụng cài đặt này cho TẤT CẢ file")?;
@@ -180,6 +186,7 @@ fn build(a: &mut App) -> Result<(), nwg::NwgError> {
     btn(&mut a.btn_stop, "Dừng")?;
     btn(&mut a.btn_print_sel, "In file đã chọn")?;
     btn(&mut a.btn_print_all, "🖨  IN TẤT CẢ")?;
+    a.btn_print_all.set_font(Some(&a.btn_print_all_font));
 
     nwg::FileDialog::builder().title("Chọn các file cần in").action(nwg::FileDialogAction::Open)
         .multiselect(true).filters(OPEN_FILTER).build(&mut a.dlg_open)?;
@@ -195,14 +202,14 @@ fn build(a: &mut App) -> Result<(), nwg::NwgError> {
     let mut g = nwg::GridLayout::builder().parent(w).spacing(4).margin([6, 6, 6, 6]).max_column(Some(24)).max_row(Some(20))
         .child_item(I::new(&a.btn_add, 0, 0, 3, 1))
         .child_item(I::new(&a.btn_folder, 3, 0, 3, 1))
-        .child_item(I::new(&a.btn_up, 6, 0, 1, 1))
-        .child_item(I::new(&a.btn_down, 7, 0, 1, 1))
-        .child_item(I::new(&a.btn_remove, 8, 0, 2, 1))
-        .child_item(I::new(&a.btn_clear, 10, 0, 2, 1))
-        .child_item(I::new(&a.btn_save, 12, 0, 3, 1))
-        .child_item(I::new(&a.btn_load, 15, 0, 3, 1))
-        .child_item(I::new(&a.btn_reset, 18, 0, 3, 1))
-        .child_item(I::new(&a.btn_help, 21, 0, 3, 1))
+        .child_item(I::new(&a.btn_up, 6, 0, 2, 1))
+        .child_item(I::new(&a.btn_down, 8, 0, 2, 1))
+        .child_item(I::new(&a.btn_remove, 10, 0, 2, 1))
+        .child_item(I::new(&a.btn_clear, 12, 0, 2, 1))
+        .child_item(I::new(&a.btn_save, 14, 0, 3, 1))
+        .child_item(I::new(&a.btn_load, 17, 0, 3, 1))
+        .child_item(I::new(&a.btn_reset, 20, 0, 2, 1))
+        .child_item(I::new(&a.btn_help, 22, 0, 2, 1))
         .child_item(I::new(&a.list, 0, 1, 16, 18))
         .child_item(I::new(&a.lbl_title, 16, 1, 8, 1))
         .child_item(I::new(&a.lbl_sel, 16, 2, 8, 1));
@@ -427,6 +434,7 @@ impl App {
         if was_empty_sel && n > 0 {
             let first = self.jobs.borrow().len() - n;
             self.list.select_item(first, true);
+            self.list.set_focus();
             self.load_panel();
         }
         let mut msg = format!("Đã thêm {n} file.");
