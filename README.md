@@ -1,28 +1,39 @@
-# BatchPrint (portable)
+# BatchPrint
 
-Công cụ Windows để in nhiều file cùng lúc, mỗi file có máy in và cài đặt in riêng.
-Chỉ 1 file `BatchPrint.exe`, không cần cài đặt, không cần cài .NET. Chạy trên Windows 10 (1809+) / 11, 64-bit.
+Công cụ portable cho Windows để **in nhiều file cùng lúc**, mỗi file có máy in và cài đặt in riêng.
+Viết bằng Rust, chỉ **1 file `BatchPrint.exe` khoảng 600 KB**, không cần cài đặt, không cần .NET hay thư viện ngoài.
+Chạy trên Windows 10 / 11 (64-bit).
+
+**Tải về:** xem mục [Releases](../../releases) – tải `BatchPrint.exe` hoặc file `.zip`.
 
 ## Tính năng
-- Kéo thả file/thư mục, hoặc Thêm file / Thêm thư mục (lấy cả thư mục con).
-- Mỗi file chọn riêng: máy in, số bản, khổ giấy (A3/A4/A5/B4/B5/Letter/Legal), hướng (tự động/dọc/ngang),
-  in 2 mặt (cạnh dài/cạnh ngắn), màu/đen trắng, co giãn (vừa trang/chỉ thu nhỏ/kích thước thực), khoảng trang (VD `1-3,5,8-`).
-- Chọn nhiều dòng (Ctrl/Shift) rồi chỉnh ở bảng bên phải để áp dụng hàng loạt; nút "Áp dụng cho TẤT CẢ".
-- "Thuộc tính máy in": mở hộp thoại riêng của driver (khay giấy, chất lượng, kiểu giấy…), lưu riêng cho từng file.
-- Xem trước, sắp xếp thứ tự in, dừng giữa chừng, trạng thái từng file.
-- Lưu / mở danh sách in (`.inds`) để dùng lại.
+- Kéo thả file/thư mục vào cửa sổ (hoặc vào biểu tượng exe), hay bấm Thêm file / Thêm thư mục (lấy cả thư mục con).
+- Mỗi file chọn riêng: **máy in, số bản, khổ giấy** (A3/A4/A5/B4/B5/Letter/Legal), **hướng** (tự động/dọc/ngang),
+  **in 2 mặt** (lật cạnh dài/ngắn), **màu/đen trắng**, **co giãn** (vừa trang/chỉ thu nhỏ/kích thước thực), **khoảng trang** (VD `1-3,5,8-`).
+- Chọn nhiều dòng (Ctrl/Shift) rồi chỉnh ở khung bên phải để áp dụng hàng loạt; nút "Áp dụng cho TẤT CẢ".
+- **Thuộc tính máy in**: mở hộp thoại riêng của driver (khay giấy, chất lượng, loại giấy…), lưu riêng cho từng file.
+- Sắp xếp thứ tự in, dừng giữa chừng, trạng thái từng file, lưu/mở danh sách in (`.bpl`).
 
 ## Định dạng hỗ trợ
 | Loại | Cách in |
 |---|---|
-| PDF | Thư viện PDF có sẵn của Windows, không cần Adobe |
-| Ảnh JPG, PNG, BMP, GIF, TIFF (nhiều trang) | Trực tiếp |
-| TXT, LOG, CSV | Trực tiếp (UTF-8 hoặc Windows-1258) |
-| Word, Excel, PowerPoint (doc/docx/rtf/odt, xls/xlsx/ods, ppt/pptx/odp) | Cần Microsoft Office **hoặc** LibreOffice. Có thể đặt thư mục `LibreOfficePortable` cạnh file .exe |
+| PDF | Thư viện PDF có sẵn của Windows 10/11, không cần Adobe |
+| Ảnh JPG, PNG, BMP, GIF, TIFF (nhiều trang) | Trực tiếp (WIC), tự xoay theo EXIF |
+| TXT, LOG, CSV | Trực tiếp (UTF-8, UTF-16 hoặc Windows-1258) |
+| Word, Excel, PowerPoint | Cần Microsoft Office **hoặc** LibreOffice (có thể đặt `LibreOfficePortable` cạnh file exe) |
 
-## Build từ mã nguồn
-Cần .NET 8 SDK:
+## Build
+Trên Windows (cần [Rust](https://rustup.rs)):
 ```
-dotnet publish -c Release -o out -p:DebugType=none
+cargo build --release
 ```
-Kết quả: `out\BatchPrint.exe`.
+Trên Linux (biên dịch chéo):
+```
+rustup target add x86_64-pc-windows-gnu
+sudo apt install mingw-w64
+cargo build --release --target x86_64-pc-windows-gnu
+```
+
+## Phát hành
+Mỗi lần đẩy code lên `main`, GitHub Actions tự build exe. Muốn ra bản mới: tăng `version` trong `Cargo.toml`,
+workflow sẽ tự tạo release `vX.Y.Z` kèm `BatchPrint.exe`.

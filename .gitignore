@@ -1,5 +1,2 @@
-bin/
-obj/
-out/
+/target
 *.user
-.vs/

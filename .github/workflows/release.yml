@@ -1,0 +1,58 @@
+name: Build & Release
+
+# Mỗi lần đẩy code lên main: build BatchPrint.exe trên Windows.
+# Nếu phiên bản trong Cargo.toml chưa có release thì tự tạo release mới (kèm exe),
+# nếu đã có thì cập nhật lại file exe của release đó.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Version
+        id: v
+        shell: bash
+        run: echo "version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir dist
+          cp target/release/batchprint.exe dist/BatchPrint.exe
+          7z a "dist/BatchPrint-v${{ steps.v.outputs.version }}-win-x64.zip" ./dist/BatchPrint.exe README.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BatchPrint-v${{ steps.v.outputs.version }}
+          path: dist/*
+
+      - name: Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ steps.v.outputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --target "$GITHUB_SHA" \
+              --title "BatchPrint $TAG" --generate-notes
+          fi

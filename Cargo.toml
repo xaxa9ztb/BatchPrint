@@ -1,0 +1,31 @@
+[package]
+name = "batchprint"
+version = "2.0.0"
+edition = "2021"
+description = "BatchPrint - in nhiều file cùng lúc"
+
+[dependencies]
+native-windows-gui = { version = "1.0.13", default-features = false, features = ["list-view", "combobox", "number-select", "file-dialog", "progress-bar", "notice", "frame", "message-window", "image-decoder", "embed-resource"] }
+native-windows-derive = "1.0.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dependencies.windows]
+version = "0.58"
+features = [
+  "Foundation", "Foundation_Collections",
+  "Data_Pdf", "Storage", "Storage_Streams", "Graphics_Imaging",
+  "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_Xps",
+  "Win32_System_Com", "Win32_Graphics_Imaging", "Win32_UI_WindowsAndMessaging",
+  "Win32_System_WinRT", "Win32_UI_Shell", "Win32_System_Threading", "Win32_Globalization",
+]
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
