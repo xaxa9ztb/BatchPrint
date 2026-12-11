@@ -36,6 +36,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout --orphan screenshots-tmp
           git rm -rf -q .
+          git clean -fdxq
           cp "$RUNNER_TEMP"/out/* .
           git add -A .
           git commit -q -m "Ảnh giao diện từ ${GITHUB_SHA::7}"

@@ -1,7 +1,7 @@
 # BatchPrint
 
 Công cụ portable cho Windows để **in nhiều file cùng lúc**, mỗi file có máy in và cài đặt in riêng.
-Viết bằng Rust, chỉ **1 file `BatchPrint.exe` khoảng 600 KB**, không cần cài đặt, không cần .NET hay thư viện ngoài.
+Viết bằng Rust, chỉ **1 file `BatchPrint.exe` khoảng 700 KB**, không cần cài đặt, không cần .NET hay thư viện ngoài.
 Chạy trên Windows 10 / 11 (64-bit).
 
 **Tải về:** xem mục [Releases](../../releases) – tải `BatchPrint.exe` hoặc file `.zip`.
@@ -12,7 +12,15 @@ Chạy trên Windows 10 / 11 (64-bit).
   **in 2 mặt** (lật cạnh dài/ngắn), **màu/đen trắng**, **co giãn** (vừa trang/chỉ thu nhỏ/kích thước thực), **khoảng trang** (VD `1-3,5,8-`).
 - Chọn nhiều dòng (Ctrl/Shift) rồi chỉnh ở khung bên phải để áp dụng hàng loạt; nút "Áp dụng cho TẤT CẢ".
 - **Thuộc tính máy in**: mở hộp thoại riêng của driver (khay giấy, chất lượng, loại giấy…), lưu riêng cho từng file.
+- **Nút nhanh**: In màu, Đen trắng, 1 mặt, 2 mặt, A3, A4 cho các file đang chọn (Ctrl+A chọn tất cả).
+- **Profile in**: lưu bộ cài đặt thành profile có tên, áp dụng cho nhiều file; lưu đè profile thì mọi file đang dùng nó được **đồng bộ**. Copy/Dán cài đặt giữa các file.
+- **Xem trước bản in** đúng khổ giấy, hướng, lề máy in và màu.
+- **Tự kiểm tra phiên bản mới** khi mở, bấm cập nhật là tải và thay exe rồi tự khởi động lại.
 - Sắp xếp thứ tự in, dừng giữa chừng, trạng thái từng file, lưu/mở danh sách in (`.bpl`).
+- In bằng dòng lệnh: `BatchPrint.exe file1.pdf file2.docx --printer="Tên máy in" --print` (in xong tự thoát, kết quả ghi vào `BatchPrint.log`).
+
+Cài đặt và profile lưu trong `BatchPrint.json` cạnh file exe (portable). Nếu repo để riêng tư, điền `github_token`
+(token chỉ đọc) vào file này để chức năng cập nhật hoạt động.
 
 ## Định dạng hỗ trợ
 | Loại | Cách in |
