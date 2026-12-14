@@ -28,7 +28,8 @@ Cài đặt và profile lưu trong `BatchPrint.json` cạnh file exe (portable).
 | PDF | Thư viện PDF có sẵn của Windows 10/11, không cần Adobe |
 | Ảnh JPG, PNG, BMP, GIF, TIFF (nhiều trang) | Trực tiếp (WIC), tự xoay theo EXIF |
 | TXT, LOG, CSV | Trực tiếp (UTF-8, UTF-16 hoặc Windows-1258) |
-| Word, Excel, PowerPoint | Cần Microsoft Office **hoặc** LibreOffice (có thể đặt `LibreOfficePortable` cạnh file exe) |
+| Word, Excel, PowerPoint | Có Microsoft Office: in dạng vector qua XPS (nhanh như in từ Word; Office chỉ mở một lần cho cả đợt, file sau được chuyển đổi trong lúc file trước đang in). In theo khoảng trang hoặc không có Office: chuyển sang PDF (Office **hoặc** LibreOffice, có thể đặt `LibreOfficePortable` cạnh file exe) |
+| XPS, OXPS | Gửi thẳng tới máy in |
 
 ## Build
 Trên Windows (cần [Rust](https://rustup.rs)):

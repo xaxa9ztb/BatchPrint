@@ -100,3 +100,41 @@ try {
   if (Test-Path 'dist\BatchPrint.log') { Get-Content -Encoding UTF8 'dist\BatchPrint.log' | Write-Host; Copy-Item 'dist\BatchPrint.log' screenshots\print-log.txt }
   if (Test-Path $out) { Write-Host "Đã in ra: $((Get-Item $out).Length) byte"; Copy-Item $out screenshots\printed.pdf } else { Write-Host 'Không có file in ra' }
 } catch { Write-Host "Lỗi thử in: $_" }
+
+# Kiểm tra kênh PowerShell điều khiển Office (không cần Office)
+$st = Join-Path $env:RUNNER_TEMP 'selftest.txt'
+$p3 = Start-Process -FilePath 'dist\BatchPrint.exe' -ArgumentList ('--selftest-office="' + $st + '"') -PassThru
+$p3.WaitForExit(60000) | Out-Null
+if (Test-Path "$st.result") { $r = Get-Content "$st.result"; Write-Host "Selftest office: $r"; Copy-Item "$st.result" screenshots\selftest-office.txt } else { Write-Host 'Selftest office: no result' }
+
+# In thử file XPS qua XPS Print API (đường in vector dùng cho Word/Excel/PowerPoint)
+try {
+  Add-Type -AssemblyName ReachFramework, PresentationFramework, PresentationCore, WindowsBase
+  $xps = Join-Path $demo 'Tai lieu.xps'
+  $doc = New-Object System.Windows.Xps.Packaging.XpsDocument($xps, [IO.FileAccess]::ReadWrite)
+  $wr = [System.Windows.Xps.Packaging.XpsDocument]::CreateXpsDocumentWriter($doc)
+  $fd = New-Object System.Windows.Documents.FixedDocument
+  foreach ($t in 'XPS VECTOR PAGE 1', 'XPS VECTOR PAGE 2') {
+    $pc = New-Object System.Windows.Documents.PageContent
+    $fp = New-Object System.Windows.Documents.FixedPage; $fp.Width = 793.7; $fp.Height = 1122.5
+    $tb = New-Object System.Windows.Controls.TextBlock; $tb.Text = $t; $tb.FontSize = 36
+    [System.Windows.Documents.FixedPage]::SetLeft($tb, 60); [System.Windows.Documents.FixedPage]::SetTop($tb, 60)
+    $fp.Children.Add($tb) | Out-Null
+    ([System.Windows.Markup.IAddChild]$pc).AddChild($fp)
+    $fd.Pages.Add($pc) | Out-Null
+  }
+  $wr.Write($fd); $doc.Close()
+  Write-Host "XPS mau: $((Get-Item $xps).Length) byte"
+  $out2 = Join-Path $env:RUNNER_TEMP 'printed-xps.pdf'
+  Add-PrinterPort -Name $out2
+  Add-Printer -Name 'BatchPrintXps' -DriverName 'Microsoft Print To PDF' -PortName $out2
+  Remove-Item -ErrorAction SilentlyContinue 'dist\BatchPrint.log'
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $p4 = Start-Process -FilePath 'dist\BatchPrint.exe' -ArgumentList @("`"$xps`"", '--printer=BatchPrintXps', '--print', '--no-update') -PassThru
+  $p4.WaitForExit(120000) | Out-Null
+  Write-Host "In XPS mat $($sw.ElapsedMilliseconds) ms"
+  Start-Sleep -Seconds 5
+  if (Test-Path 'dist\BatchPrint.log') { Get-Content -Encoding UTF8 'dist\BatchPrint.log' | Write-Host; Copy-Item 'dist\BatchPrint.log' screenshots\print-xps-log.txt }
+  if (Test-Path $out2) { Write-Host "Da in XPS ra: $((Get-Item $out2).Length) byte"; Copy-Item $out2 screenshots\printed-xps.pdf } else { Write-Host 'Khong co file in XPS' }
+} catch { Write-Host "Loi thu in XPS: $_" }
+

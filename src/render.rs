@@ -76,19 +76,39 @@ impl Bitmap {
     }
 
     /// Vẽ ảnh vào DC máy in trong hình chữ nhật đích (đơn vị điểm ảnh thiết bị).
+    /// Gửi ảnh ở dạng gọn nhất: 8-bit xám nếu ảnh không có màu, ngược lại 24-bit
+    /// (ít hơn 4 lần / 25% so với 32-bit) để lệnh in nhỏ và đẩy qua mạng nhanh hơn.
     pub unsafe fn blit(&self, hdc: HDC, x: i32, y: i32, w: i32, h: i32) {
-        let mut bi = BITMAPINFO::default();
+        let gray = self.data.chunks_exact(4).all(|p| p[0] == p[1] && p[1] == p[2]);
+        let bpp: usize = if gray { 1 } else { 3 };
+        let stride = (self.w as usize * bpp + 3) & !3;
+        let mut packed = vec![0u8; stride * self.h as usize];
+        for (row, dst) in self.data.chunks_exact(self.w as usize * 4).zip(packed.chunks_exact_mut(stride)) {
+            if gray {
+                for (p, d) in row.chunks_exact(4).zip(dst.iter_mut()) { *d = p[0]; }
+            } else {
+                for (p, d) in row.chunks_exact(4).zip(dst.chunks_exact_mut(3)) { d.copy_from_slice(&p[..3]); }
+            }
+        }
+        // BITMAPINFO kèm bảng màu 256 mức xám
+        let mut info = vec![0u32; (std::mem::size_of::<BITMAPINFOHEADER>() + 256 * 4) / 4];
+        let bi = &mut *(info.as_mut_ptr() as *mut BITMAPINFO);
         bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
         bi.bmiHeader.biWidth = self.w as i32;
         bi.bmiHeader.biHeight = -(self.h as i32);
         bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biBitCount = (bpp * 8) as u16;
         bi.bmiHeader.biCompression = BI_RGB.0;
+        if gray {
+            bi.bmiHeader.biClrUsed = 256;
+            let pal = &mut info[std::mem::size_of::<BITMAPINFOHEADER>() / 4..];
+            for (i, c) in pal.iter_mut().enumerate() { let i = i as u32; *c = i << 16 | i << 8 | i; }
+        }
         SetStretchBltMode(hdc, HALFTONE);
         let _ = SetBrushOrgEx(hdc, 0, 0, None);
         StretchDIBits(
             hdc, x, y, w, h, 0, 0, self.w as i32, self.h as i32,
-            Some(self.data.as_ptr() as *const _), &bi, DIB_RGB_COLORS, SRCCOPY,
+            Some(packed.as_ptr() as *const _), info.as_ptr() as *const BITMAPINFO, DIB_RGB_COLORS, SRCCOPY,
         );
     }
 }
