@@ -365,7 +365,7 @@ fn print_xps(job: &Job, c: &Converted, cancel: &dyn Fn() -> bool) -> Result<(usi
                 return Err(format!("Lỗi in XPS: {}", st.jobStatus.message()));
             }
             if st.completion == XPS_JOB_CANCELLED { return Err("Đã hủy".into()); }
-            Ok(st.currentPage.max(0) as usize)
+            Ok(st.currentPageTotal.max(0) as usize)
         })();
         let _ = CloseHandle(done);
         result.map(|n| (n, warnings))
