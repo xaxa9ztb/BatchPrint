@@ -129,6 +129,12 @@ fn main() {
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
+    // Tự kiểm tra kênh PowerShell dùng để điều khiển Office (dùng trong workflow thử nghiệm)
+    if let Some(out) = std::env::args().find_map(|a| a.strip_prefix("--selftest-office=").map(String::from)) {
+        let r = office::self_test(std::path::Path::new(&out));
+        let _ = std::fs::write(format!("{out}.result"), match r { Ok(()) => "OK".to_string(), Err(e) => format!("ERR {e}") });
+        return;
+    }
     update::cleanup_old();
     nwg::init().expect("Không khởi tạo được giao diện");
     let mut font = nwg::Font::default();
@@ -1111,6 +1117,19 @@ impl App {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             }
             let send = |m: Msg| { inbox.lock().unwrap().push_back(m); sender.notice(); };
+            // Luồng chuyển đổi: chuyển file Office tiếp theo (dùng chung một Word/Excel đang mở)
+            // trong lúc luồng này đang gửi file trước tới máy in.
+            let (tx, rx) = std::sync::mpsc::channel::<printer::Prepared>();
+            let conv_jobs: Vec<Job> = jobs.iter().map(|(_, j)| j.clone()).collect();
+            let conv_cancel = cancel.clone();
+            let converter = std::thread::spawn(move || {
+                let mut office = office::Office::default();
+                for job in conv_jobs {
+                    let p = if conv_cancel.load(Ordering::SeqCst) { printer::Prepared::Failed("Đã hủy".into()) }
+                        else { printer::prepare(&job, &mut office) };
+                    if tx.send(p).is_err() { break; }
+                }
+            });
             let mut office = office::Office::default();
             let (mut ok, mut fail) = (0, 0);
             let total = jobs.len();
@@ -1119,14 +1138,17 @@ impl App {
                     send(Msg::Status(i, "Đã hủy".into()));
                     continue;
                 }
-                send(Msg::Status(i, "Đang in…".into()));
+                send(Msg::Status(i, "Đang chuẩn bị…".into()));
                 send(Msg::Progress(n, format!("Đang in {}/{}: {}", n + 1, total, job.file_name())));
+                let prep = rx.recv().unwrap_or(printer::Prepared::Failed("lỗi không mong muốn".into()));
+                send(Msg::Status(i, "Đang in…".into()));
                 let c = cancel.clone();
-                let r = printer::print_job(&job, &mut office, &|| c.load(Ordering::SeqCst));
+                let r = printer::print_prepared(&job, prep, &mut office, &|| c.load(Ordering::SeqCst));
                 match r {
                     Ok((pages, warns)) => {
                         ok += 1;
-                        let mut s = format!("Đã gửi in ({pages} trang × {} bản)", job.copies);
+                        let mut s = if pages > 0 { format!("Đã gửi in ({pages} trang × {} bản)", job.copies) }
+                            else { format!("Đã gửi in ({} bản)", job.copies) };
                         if !warns.is_empty() { s += &format!(" ⚠ {}", warns.join("; ")); }
                         send(Msg::Status(i, s));
                     }
@@ -1137,6 +1159,9 @@ impl App {
                 }
                 send(Msg::Progress(n + 1, String::new()));
             }
+            drop(rx);
+            let _ = converter.join();
+            drop(office);
             send(Msg::Done(ok, fail, cancel.load(Ordering::SeqCst)));
         });
     }

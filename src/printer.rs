@@ -1,6 +1,7 @@
 //! In bằng Win32 GDI: DEVMODE cho từng file, hộp thoại driver, khả năng máy in.
 
 use crate::model::*;
+use crate::office::{Converted, Orient};
 use crate::render::{ImageSource, PageSource, PdfSource, TextSource};
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HANDLE, HWND};
@@ -240,15 +241,167 @@ pub fn open_source(job: &Job, office: &mut crate::office::Office) -> Result<Box<
             let pdf = office.to_pdf(&job.path, k)?;
             Box::new(PdfSource::open(&pdf)?)
         }
+        Some(Kind::Xps) => return Err("Chưa hỗ trợ xem trước file XPS".into()),
         None => return Err("Định dạng file chưa hỗ trợ".into()),
     })
 }
 
-/// In một file. Trả về (số trang, cảnh báo).
+fn is_office(k: Option<Kind>) -> bool {
+    matches!(k, Some(Kind::Word | Kind::Excel | Kind::PowerPoint))
+}
+
+/// Kết quả chuẩn bị file trước khi in (chạy ở luồng riêng để chuyển đổi file sau trong lúc in file trước).
+pub enum Prepared {
+    /// In thẳng file gốc (PDF, ảnh, văn bản)
+    Direct,
+    /// In dạng vector qua XPS (nhanh như in từ Word)
+    Xps(Converted),
+    /// In bằng ảnh trang từ PDF đã chuyển
+    Pdf(String),
+    Failed(String),
+}
+
+/// Chuyển file Office: ưu tiên XPS (giữ chữ dạng vector, lệnh in nhỏ); in theo khoảng trang
+/// hoặc tài liệu có cả trang dọc lẫn ngang thì dùng PDF như trước.
+pub fn prepare(job: &Job, office: &mut crate::office::Office) -> Prepared {
+    if !std::path::Path::new(&job.path).exists() {
+        return Prepared::Failed("Không tìm thấy file".into());
+    }
+    let kind = kind_of(&job.path);
+    match kind {
+        Some(Kind::Xps) => Prepared::Xps(Converted { path: job.path.clone(), orient: Orient::Mixed }),
+        Some(k) if is_office(kind) => {
+            if job.pages.trim().is_empty() {
+                if let Ok(c) = office.to_xps(&job.path, k) {
+                    if !(c.orient == Orient::Mixed && job.orientation == Orientation::Auto) {
+                        return Prepared::Xps(c);
+                    }
+                }
+            }
+            match office.to_pdf(&job.path, k) {
+                Ok(p) => Prepared::Pdf(p),
+                Err(e) => Prepared::Failed(e),
+            }
+        }
+        _ => Prepared::Direct,
+    }
+}
+
+/// In một file đã chuẩn bị. Trả về (số trang — 0 nếu không rõ, cảnh báo).
+pub fn print_prepared(job: &Job, prep: Prepared, office: &mut crate::office::Office, cancel: &dyn Fn() -> bool) -> Result<(usize, Vec<String>), String> {
+    match prep {
+        Prepared::Failed(e) => Err(e),
+        Prepared::Direct => {
+            let src = open_source(job, office)?;
+            print_source(job, src, cancel)
+        }
+        Prepared::Pdf(p) => print_source(job, Box::new(PdfSource::open(&p)?), cancel),
+        Prepared::Xps(c) => match print_xps(job, &c, cancel) {
+            Ok(r) => Ok(r),
+            Err(e) if e == "Đã hủy" => Err(e),
+            Err(e) => {
+                let kind = kind_of(&job.path);
+                if !is_office(kind) { return Err(e); }
+                // Máy in/driver không nhận XPS: quay về cách in bằng ảnh trang
+                let pdf = office.to_pdf(&job.path, kind.unwrap())?;
+                print_source(job, Box::new(PdfSource::open(&pdf)?), cancel)
+            }
+        },
+    }
+}
+
+/// In một file (chuẩn bị + in).
+#[allow(dead_code)]
 pub fn print_job(job: &Job, office: &mut crate::office::Office, cancel: &dyn Fn() -> bool) -> Result<(usize, Vec<String>), String> {
+    let prep = prepare(job, office);
+    print_prepared(job, prep, office, cancel)
+}
+
+/// Gửi file XPS thẳng tới hàng đợi in (XPS Print API) kèm PrintTicket lấy từ DEVMODE của file.
+fn print_xps(job: &Job, c: &Converted, cancel: &dyn Fn() -> bool) -> Result<(usize, Vec<String>), String> {
+    use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows::Win32::Storage::Xps::Printing::*;
+    use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+
     let mut warnings = Vec::new();
     let mut dm = build_devmode(job, &mut warnings)?;
-    let mut src = open_source(job, office)?;
+    if job.orientation == Orientation::Auto {
+        match c.orient {
+            Orient::Landscape => set_orientation(&mut dm, true),
+            Orient::Portrait => set_orientation(&mut dm, false),
+            Orient::Mixed => {}
+        }
+    }
+    let ticket = devmode_to_ticket(&job.printer, &dm)?;
+    let data = std::fs::read(&c.path).map_err(|e| format!("Không đọc được file XPS: {e}"))?;
+
+    unsafe {
+        let done = CreateEventW(None, true, false, None).map_err(|e| e.message().to_string())?;
+        let result = (|| -> Result<usize, String> {
+            let (mut pj, mut ds, mut ts) = (None, None, None);
+            StartXpsPrintJob(&h(&job.printer), &h(&job.file_name()), PCWSTR::null(), HANDLE::default(), done, &[], &mut pj, &mut ds, &mut ts)
+                .map_err(|e| format!("Máy in không nhận lệnh in XPS: {}", e.message()))?;
+            let (pj, ds, ts): (IXpsPrintJob, IXpsPrintJobStream, IXpsPrintJobStream) =
+                (pj.ok_or("XPS")?, ds.ok_or("XPS")?, ts.ok_or("XPS")?);
+            let write = |s: &IXpsPrintJobStream, bytes: &[u8]| -> Result<(), String> {
+                for chunk in bytes.chunks(1 << 20) {
+                    let mut n = 0u32;
+                    s.Write(chunk.as_ptr() as *const _, chunk.len() as u32, Some(&mut n)).ok()
+                        .map_err(|e| format!("Lỗi gửi dữ liệu in: {}", e.message()))?;
+                }
+                Ok(())
+            };
+            let r = write(&ts, &ticket).and_then(|_| ts.Close().map_err(|e| e.message().to_string()))
+                .and_then(|_| write(&ds, &data))
+                .and_then(|_| ds.Close().map_err(|e| e.message().to_string()));
+            if let Err(e) = r { let _ = pj.Cancel(); return Err(e); }
+            loop {
+                if WaitForSingleObject(done, 200) == WAIT_OBJECT_0 { break; }
+                if cancel() { let _ = pj.Cancel(); return Err("Đã hủy".into()); }
+            }
+            let mut st = XPS_JOB_STATUS::default();
+            pj.GetJobStatus(&mut st).map_err(|e| e.message().to_string())?;
+            if st.completion == XPS_JOB_FAILED {
+                return Err(format!("Lỗi in XPS: {}", st.jobStatus.message()));
+            }
+            if st.completion == XPS_JOB_CANCELLED { return Err("Đã hủy".into()); }
+            Ok(st.currentPageTotal.max(0) as usize)
+        })();
+        let _ = CloseHandle(done);
+        result.map(|n| (n, warnings))
+    }
+}
+
+/// DEVMODE -> PrintTicket (XML) bằng PrintTicket API của Windows.
+fn devmode_to_ticket(printer: &str, dm: &DevMode) -> Result<Vec<u8>, String> {
+    use windows::Win32::Graphics::Printing::PrintTicket::*;
+    use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
+    use windows::Win32::System::Com::STREAM_SEEK_SET;
+    unsafe {
+        let prov = PTOpenProvider(&h(printer), 1).map_err(|e| format!("Không đọc được PrintTicket của máy in: {}", e.message()))?;
+        let r = (|| -> windows::core::Result<Vec<u8>> {
+            let stream = CreateStreamOnHGlobal(windows::Win32::Foundation::HGLOBAL::default(), true)?;
+            PTConvertDevModeToPrintTicket(prov, dm.len as u32, dm.ptr() as *const DEVMODEA, kPTJobScope, &stream)?;
+            stream.Seek(0, STREAM_SEEK_SET, None)?;
+            let mut out = Vec::new();
+            let mut buf = vec![0u8; 64 * 1024];
+            loop {
+                let mut n = 0u32;
+                stream.Read(buf.as_mut_ptr() as *mut _, buf.len() as u32, Some(&mut n)).ok()?;
+                if n == 0 { break; }
+                out.extend_from_slice(&buf[..n as usize]);
+            }
+            Ok(out)
+        })();
+        let _ = PTCloseProvider(prov);
+        r.map_err(|e| format!("Không tạo được PrintTicket: {}", e.message()))
+    }
+}
+
+/// In các trang của một nguồn bằng GDI.
+fn print_source(job: &Job, mut src: Box<dyn PageSource>, cancel: &dyn Fn() -> bool) -> Result<(usize, Vec<String>), String> {
+    let mut warnings = Vec::new();
+    let mut dm = build_devmode(job, &mut warnings)?;
 
     // Hướng trang đầu tiên (chế độ tự động) phải đặt trước khi tạo DC
     let is_text = kind_of(&job.path) == Some(Kind::Text);

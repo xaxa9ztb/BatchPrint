@@ -88,7 +88,7 @@ impl Job {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind { Pdf, Image, Text, Word, Excel, PowerPoint }
+pub enum Kind { Pdf, Image, Text, Word, Excel, PowerPoint, Xps }
 
 pub fn kind_of(path: &str) -> Option<Kind> {
     let ext = Path::new(path).extension()?.to_string_lossy().to_lowercase();
@@ -99,6 +99,7 @@ pub fn kind_of(path: &str) -> Option<Kind> {
         "doc" | "docx" | "docm" | "rtf" | "odt" => Kind::Word,
         "xls" | "xlsx" | "xlsm" | "xlsb" | "ods" => Kind::Excel,
         "ppt" | "pptx" | "odp" => Kind::PowerPoint,
+        "xps" | "oxps" => Kind::Xps,
         _ => return None,
     })
 }
@@ -111,11 +112,12 @@ pub fn kind_label(path: &str) -> &'static str {
         Some(Kind::Word) => "Word",
         Some(Kind::Excel) => "Excel",
         Some(Kind::PowerPoint) => "PowerPoint",
+        Some(Kind::Xps) => "XPS",
         None => "?",
     }
 }
 
-pub const OPEN_FILTER: &str = "Tất cả file hỗ trợ(*.pdf;*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.txt;*.log;*.csv;*.doc;*.docx;*.docm;*.rtf;*.odt;*.xls;*.xlsx;*.xlsm;*.xlsb;*.ods;*.ppt;*.pptx;*.odp)|PDF(*.pdf)|Ảnh(*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff)|Word(*.doc;*.docx;*.docm;*.rtf;*.odt)|Excel(*.xls;*.xlsx;*.xlsm;*.xlsb;*.ods)|PowerPoint(*.ppt;*.pptx;*.odp)|Văn bản(*.txt;*.log;*.csv)|Tất cả(*.*)";
+pub const OPEN_FILTER: &str = "Tất cả file hỗ trợ(*.pdf;*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.txt;*.log;*.csv;*.doc;*.docx;*.docm;*.rtf;*.odt;*.xls;*.xlsx;*.xlsm;*.xlsb;*.ods;*.ppt;*.pptx;*.odp;*.xps;*.oxps)|PDF(*.pdf)|Ảnh(*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff)|Word(*.doc;*.docx;*.docm;*.rtf;*.odt)|Excel(*.xls;*.xlsx;*.xlsm;*.xlsb;*.ods)|PowerPoint(*.ppt;*.pptx;*.odp)|Văn bản(*.txt;*.log;*.csv)|Tất cả(*.*)";
 
 /// Phân tích khoảng trang "1-3,5,8-" thành danh sách trang (bắt đầu từ 0). Rỗng = tất cả.
 pub fn parse_pages(text: &str, count: usize) -> Result<Vec<usize>, String> {
